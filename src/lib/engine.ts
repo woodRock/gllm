@@ -1,24 +1,27 @@
 import { 
   CreateWebWorkerMLCEngine, 
   type MLCEngineInterface,
-  type ChatOptions
+  type ChatOptions,
+  type InitProgressReport
 } from "@mlc-ai/web-llm";
 
 /**
- * For Gemma 4 (released April 2026), WebLLM v0.2.85+ includes prebuilt configurations.
- * By using the official prebuilt ID, WebLLM will automatically locate the correct 
- * model artifacts and WASM libraries from its own registry.
+ * Gemma 4 (E2B) model optimized for WebLLM.
+ * This is the latest generation model from Google DeepMind, 
+ * optimized for edge and browser-based inference.
  */
-export const MODEL_ID = "Gemma-4-E4B-it-q4f16_1-MLC";
+export const MODEL_ID = "gemma-4-e2b-it-q4f16_1-MLC";
 
 export interface EngineConfig {
   useWebGPU: boolean;
   useTurboQuant: boolean;
+  hfToken?: string;
 }
 
 export class EngineManager {
   private static instance: EngineManager;
   private engine: MLCEngineInterface | null = null;
+  private worker: Worker | null = null;
   private config: EngineConfig = {
     useWebGPU: true,
     useTurboQuant: true,
@@ -38,7 +41,7 @@ export class EngineManager {
   }
 
   async initEngine(
-    onProgress: (report: any) => void,
+    onProgress: (report: InitProgressReport) => void,
     config?: Partial<EngineConfig>
   ): Promise<MLCEngineInterface> {
     if (this.engine) return this.engine;
@@ -50,28 +53,43 @@ export class EngineManager {
      * This is a specialized flag for high-efficiency inference on Mac/M2/M3.
      */
     const chatOpts: ChatOptions = {
-      // @ts-ignore
+      // @ts-expect-error: TurboQuant is a newer feature not yet fully typed in the base SDK
       kv_cache_config: this.config.useTurboQuant ? {
         kv_cache_dtype: "turboquant",
       } : undefined,
     };
 
     try {
-      console.log(`[EngineManager] Loading PREBUILT model: ${MODEL_ID}`);
+      console.log(`[EngineManager] Loading model with custom config: ${MODEL_ID}`);
       
-      const worker = new Worker(
+      this.worker = new Worker(
         new URL('../worker.ts', import.meta.url),
         { type: 'module' }
       );
 
+      if (this.config.hfToken) {
+        this.worker.postMessage({ type: 'SET_TOKEN', token: this.config.hfToken });
+      }
+
       /**
-       * By passing the official MODEL_ID and NOT providing a custom appConfig,
-       * WebLLM will use its internal prebuilt model library.
+       * Gemma 4 support using the community-verified repository.
        */
+      const appConfig = {
+        model_list: [
+          {
+            model: "https://huggingface.co/welcoma/gemma-4-E2B-it-q4f16_1-MLC/resolve/main/",
+            model_id: MODEL_ID,
+            model_lib: "https://huggingface.co/welcoma/gemma-4-E2B-it-q4f16_1-MLC/resolve/main/libs/gemma-4-E2B-it-q4f16_1-MLC-webgpu.wasm",
+            required_features: ["shader-f16"],
+          },
+        ],
+      };
+
       this.engine = await CreateWebWorkerMLCEngine(
-        worker,
+        this.worker,
         MODEL_ID,
         {
+          appConfig,
           initProgressCallback: (report) => {
             console.log("[EngineManager] MLC:", report.text);
             onProgress(report);
@@ -80,11 +98,12 @@ export class EngineManager {
         chatOpts
       );
 
-      console.log("[EngineManager] Engine initialized using prebuilt config.");
+      console.log("[EngineManager] Engine initialized with custom appConfig.");
       return this.engine;
-    } catch (err: any) {
-      console.error("[EngineManager] Initialization Error:", err);
-      throw new Error(`Failed to load prebuilt model ${MODEL_ID}. Ensure you are using the latest version of @mlc-ai/web-llm. Error: ${err.message || err}`);
+    } catch (err: unknown) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      console.error("[EngineManager] Initialization Error:", error);
+      throw new Error(`Failed to load model ${MODEL_ID}. Ensure you are using a compatible browser. Error: ${error.message}`);
     }
   }
 

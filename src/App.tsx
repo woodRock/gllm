@@ -59,9 +59,10 @@ function App() {
       }, config);
       
       setEngineReady(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Initialization error details:", err);
-      setError(err.message || String(err) || "Failed to initialize model.");
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      setError(errorMessage || "Failed to initialize model.");
     } finally {
       setIsInitializing(false);
     }
@@ -101,12 +102,13 @@ function App() {
         });
       }
 
-      // @ts-ignore
+      // @ts-expect-error: runtimeStatsText is available on MLCEngine but might not be in the interface
       const runtimeStats = await engine.runtimeStatsText();
       setStats(runtimeStats);
 
-    } catch (err: any) {
-      setError(err.message || "Error generating response.");
+    } catch (err: unknown) {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      setError(errorMessage || "Error generating response.");
     } finally {
       setIsLoading(false);
     }
@@ -168,12 +170,32 @@ function App() {
               </p>
             </div>
 
+            <div className="space-y-4">
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <Bot className="w-4 h-4 text-purple-400" />
+                  <span>Hugging Face Token (Gated)</span>
+                </div>
+                <input 
+                  type="password" 
+                  value={config.hfToken || ''} 
+                  placeholder="hf_..."
+                  disabled={engineReady || isInitializing}
+                  onChange={(e) => setConfig({ ...config, hfToken: e.target.value })}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+              <p className="text-xs text-slate-500">
+                Required for gated models like Gemma 4. Create one at hf.co/settings/tokens.
+              </p>
+            </div>
+
             {!engineReady && !isInitializing && (
               <button
                 onClick={handleInitialize}
                 className="w-full py-2 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold transition-colors flex items-center justify-center gap-2"
               >
-                Load Gemma 4 (E4B)
+                Load Gemma 4 (E2B)
               </button>
             )}
             
@@ -223,7 +245,7 @@ function App() {
             </div>
             <div>
               <h1 className="font-bold text-lg leading-none">Local Gemma 4</h1>
-              <p className="text-xs text-slate-400 mt-1">E4B-it • TurboQuant Optimized</p>
+              <p className="text-xs text-slate-400 mt-1">E2B-it • TurboQuant Optimized</p>
             </div>
           </div>
           
@@ -336,7 +358,7 @@ function App() {
             </button>
           </div>
           <p className="text-center text-[10px] text-slate-600 mt-4 uppercase tracking-widest">
-            Gemma 4 E4B-it • Local Browser Inference • WebGPU & TurboQuant
+            Gemma 4 E2B-it • Local Browser Inference • WebGPU & TurboQuant
           </p>
         </div>
       </div>
