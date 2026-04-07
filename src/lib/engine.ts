@@ -53,7 +53,7 @@ export class EngineManager {
      * This is a specialized flag for high-efficiency inference on Mac/M2/M3.
      */
     const chatOpts: ChatOptions = {
-      // @ts-expect-error: TurboQuant is a newer feature not yet fully typed in the base SDK
+      // @ts-ignore: TurboQuant is a newer feature not yet fully typed in the base SDK
       kv_cache_config: this.config.useTurboQuant ? {
         kv_cache_dtype: "turboquant",
       } : undefined,
@@ -67,6 +67,10 @@ export class EngineManager {
         { type: 'module' }
       );
 
+      this.worker.onerror = (e) => {
+        console.error("[EngineManager] Worker Error Event:", e);
+      };
+
       if (this.config.hfToken) {
         this.worker.postMessage({ type: 'SET_TOKEN', token: this.config.hfToken });
       }
@@ -77,7 +81,7 @@ export class EngineManager {
       const appConfig = {
         model_list: [
           {
-            model: "https://huggingface.co/welcoma/gemma-4-E2B-it-q4f16_1-MLC/resolve/main/",
+            model: "https://huggingface.co/welcoma/gemma-4-E2B-it-q4f16_1-MLC/resolve/main",
             model_id: MODEL_ID,
             model_lib: "https://huggingface.co/welcoma/gemma-4-E2B-it-q4f16_1-MLC/resolve/main/libs/gemma-4-E2B-it-q4f16_1-MLC-webgpu.wasm",
             required_features: ["shader-f16"],
@@ -101,9 +105,20 @@ export class EngineManager {
       console.log("[EngineManager] Engine initialized with custom appConfig.");
       return this.engine;
     } catch (err: unknown) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      console.error("[EngineManager] Initialization Error:", error);
-      throw new Error(`Failed to load model ${MODEL_ID}. Ensure you are using a compatible browser. Error: ${error.message}`);
+      console.error("[EngineManager] Raw Initialization Error:", err);
+      let errorMessage = "Unknown error";
+      if (err instanceof Error) {
+        errorMessage = err.message;
+      } else if (typeof err === 'object' && err !== null) {
+        try {
+          errorMessage = JSON.stringify(err);
+        } catch {
+          errorMessage = String(err);
+        }
+      } else {
+        errorMessage = String(err);
+      }
+      throw new Error(`Failed to load model ${MODEL_ID}. Ensure you are using a compatible browser. Error: ${errorMessage}`);
     }
   }
 

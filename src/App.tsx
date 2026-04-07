@@ -102,7 +102,7 @@ function App() {
         });
       }
 
-      // @ts-expect-error: runtimeStatsText is available on MLCEngine but might not be in the interface
+      // @ts-ignore: runtimeStatsText is available on MLCEngine but might not be in the interface
       const runtimeStats = await engine.runtimeStatsText();
       setStats(runtimeStats);
 

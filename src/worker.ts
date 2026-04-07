@@ -4,7 +4,7 @@ let hfToken: string | null = null;
 const originalFetch = self.fetch;
 
 // Monkey-patch fetch to add Authorization header for Hugging Face requests
-// @ts-expect-error: Overwriting global fetch in worker for authentication
+// @ts-ignore: Overwriting global fetch in worker for authentication
 self.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : (input instanceof URL ? input.toString() : input.url);
   
