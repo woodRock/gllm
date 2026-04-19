@@ -58,26 +58,16 @@ export class EngineManager {
       throw new Error("Failed to request WebGPU adapter. Hardware acceleration might be disabled or Brave Shields are too strict.");
     }
 
-    // Check for shader-f16 support which is required by the model config
     if (!adapter.features.has("shader-f16")) {
       throw new Error("WebGPU adapter does not support 'shader-f16'. This model requires f16 support. Try a q4f32_1 quantized model or upgrade your GPU drivers.");
     }
-    
-    /**
-     * TurboQuant KV cache optimization:
-     * This is a specialized flag for high-efficiency inference on Mac/M2/M3.
-     */
-    const chatOpts: ChatOptions = {
-      // @ts-ignore: TurboQuant is a newer feature not yet fully typed in the base SDK
-      kv_cache_config: this.config.useTurboQuant ? {
-        kv_cache_dtype: "turboquant",
-      } : undefined,
-      // Budgeting for Edge Devices (Brave/Blink)
-      // @ts-ignore
-      low_batch_size: 1,
-      // @ts-ignore
-      max_window_size: 2048,
-    };
+
+    const device = await adapter.requestDevice();
+    device.lost.then((info) => {
+      console.error(`[EngineManager] WebGPU device lost! Reason: ${info.reason}, Message: ${info.message}`);
+    });
+
+    const chatOpts: ChatOptions = {};
 
     try {
       console.log(`[EngineManager] Loading model: ${MODEL_ID}`);
@@ -88,26 +78,32 @@ export class EngineManager {
         { type: 'module' }
       );
 
-      this.worker.onmessage = (e) => {
-        if (e.data && e.data.kind === "return" && e.data.content && e.data.content.error) {
-          console.error("[EngineManager] Worker returned an error message:", e.data.content.error);
-        } else {
-          console.debug("[EngineManager] Worker message:", e.data);
+      this.worker.addEventListener('message', (e) => {
+        const d = e.data;
+        if (d && d.kind === "return" && d.content != null) {
+          if (d.content.error !== undefined) {
+            console.error("[EngineManager] Worker error msg (raw):", d.content.error);
+            console.error("[EngineManager] Worker error msg (JSON):", JSON.stringify(d.content.error, Object.getOwnPropertyNames(d.content.error ?? {})));
+          }
         }
-      };
+        if (d && d.kind === "throw") {
+          console.error("[EngineManager] Worker throw msg:", d);
+        }
+      });
 
-      this.worker.onerror = (e) => {
-        console.error("[EngineManager] Worker Error Event:", e);
-      };
+      this.worker.addEventListener('error', (e) => {
+        console.error("[EngineManager] Worker crash:", e.message, e.filename, e.lineno);
+      });
+
+      this.worker.addEventListener('messageerror', (e) => {
+        console.error("[EngineManager] Worker message deserialization error:", e);
+      });
 
       if (this.config.hfToken) {
         console.log("[EngineManager] Sending HF token to worker");
         this.worker.postMessage({ type: 'SET_TOKEN', token: this.config.hfToken });
       }
 
-      /**
-       * Gemma 4 E2B support using the community-verified repository.
-       */
       const appConfig = {
         model_list: [
           {
@@ -115,6 +111,9 @@ export class EngineManager {
             model_id: MODEL_ID,
             model_lib: "https://huggingface.co/welcoma/gemma-4-E2B-it-q4f16_1-MLC/resolve/main/libs/gemma-4-E2B-it-q4f16_1-MLC-webgpu.wasm",
             required_features: ["shader-f16"],
+            overrides: {
+              sliding_window_size: -1,
+            },
           },
         ],
       };
@@ -128,12 +127,6 @@ export class EngineManager {
             console.log("[EngineManager] MLC Progress:", report.text);
             onProgress(report);
           },
-          // Some versions of WebLLM can use the token directly in the config
-          // @ts-ignore: Custom extension for gated models
-          hfToken: this.config.hfToken,
-          // Optimization for smaller memory budgets
-          // @ts-ignore
-          attention_sink_size: -1,
         },
         chatOpts
       );

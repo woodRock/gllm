@@ -48,20 +48,31 @@ self.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 const handler = new WebWorkerMLCEngineHandler();
 
 self.onunhandledrejection = (event) => {
-  console.error("[Worker] Unhandled Rejection:", event.reason);
-  let error: string;
   const reason = event.reason;
+  let error: string;
+
   if (reason instanceof Error) {
-    error = reason.message;
+    error = reason.message + (reason.stack ? "\n" + reason.stack : "");
   } else if (typeof reason === 'object' && reason !== null) {
-    error = JSON.stringify(reason, Object.getOwnPropertyNames(reason));
+    // Emscripten WASM exceptions surface as objects with a numeric `ptr` field
+    const asAny = reason as any;
+    if (typeof asAny.ptr === 'number' && typeof (self as any).getExceptionMessage === 'function') {
+      try { error = `WASM exception (ptr=${asAny.ptr}): ${(self as any).getExceptionMessage(asAny.ptr)}`; }
+      catch { error = `WASM exception ptr=${asAny.ptr}`; }
+    } else {
+      const ownKeys = Object.getOwnPropertyNames(reason);
+      const serialized = ownKeys.length
+        ? JSON.stringify(reason, ownKeys, 2)
+        : `(no own props) constructor=${reason.constructor?.name} toString=${String(reason)}`;
+      error = serialized;
+    }
   } else {
     error = String(reason);
   }
-  self.postMessage({
-    kind: "return",
-    content: { error: `Unhandled Rejection in Worker: ${error}` }
-  });
+
+  console.error("[Worker] Unhandled Rejection raw:", reason);
+  console.error("[Worker] Unhandled Rejection message:", error);
+  self.postMessage({ kind: "return", content: { error: `Unhandled Rejection: ${error}` } });
 };
 
 self.onmessage = (msg: MessageEvent) => {
